@@ -1,27 +1,45 @@
 /**
  * PulseWire Newsroom Application (app.js)
- * Connects to index.html and style.css to fetch, filter, and render live RSS news.
+ * Connects to index.html and style.css with infinite scroll like a social feed.
  */
 
 // ============================================================================
-// 1. Configuration & RSS Feed Sources
+// 1. Configuration & Multi-Source RSS Feeds
 // ============================================================================
 const RSS2JSON_BASE = "https://api.rss2json.com/v1/api.json?rss_url=";
+const BATCH_SIZE = 12; // Number of cards loaded per scroll batch
 
-// Reliable public RSS feeds mapped to PulseWire's exact categories
 const CATEGORY_FEEDS = {
-  finance: "https://feeds.bbci.co.uk/news/business/rss.xml",
-  politics: "https://feeds.bbci.co.uk/news/politics/rss.xml",
-  geopolitics: "https://feeds.bbci.co.uk/news/world/rss.xml",
-  environment: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
-  tech: "https://feeds.bbci.co.uk/news/technology/rss.xml",
+  finance: [
+    "https://feeds.bbci.co.uk/news/business/rss.xml",
+    "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+    "https://feeds.marketwatch.com/marketwatch/topstories/",
+  ],
+  politics: [
+    "https://feeds.bbci.co.uk/news/politics/rss.xml",
+    "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml",
+    "https://feeds.npr.org/1014/rss.xml",
+  ],
+  geopolitics: [
+    "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "https://www.aljazeera.com/xml/rss/all.xml",
+    "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
+  ],
+  environment: [
+    "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
+    "https://www.theguardian.com/environment/rss",
+    "https://rss.nytimes.com/services/xml/rss/nyt/Climate.xml",
+  ],
+  tech: [
+    "https://feeds.bbci.co.uk/news/technology/rss.xml",
+    "https://techcrunch.com/feed/",
+    "https://www.theverge.com/rss/index.xml",
+  ],
 };
 
-// Placeholder image used when an RSS item lacks a thumbnail/enclosure
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&w=800&q=80";
 
-// Fallback sample articles so the UI never renders blank if an API rate-limits or fails
 const FALLBACK_ARTICLES = [
   {
     title: "Central Banks Signal Data-Dependent Rate Path Amid Shifting Inflation",
@@ -81,7 +99,7 @@ const FALLBACK_ARTICLES = [
 ];
 
 // ============================================================================
-// 2. DOM Element References & Application State
+// 2. DOM References & Infinite Scroll State
 // ============================================================================
 const breakingTickerEl = document.getElementById("breaking-ticker");
 const categoryNavEl = document.getElementById("category-nav");
@@ -90,17 +108,26 @@ const refreshBtnEl = document.getElementById("refresh-btn");
 const statusBarEl = document.getElementById("status-bar");
 const newsGridEl = document.getElementById("news-grid");
 
+// Create an invisible bottom trigger element for infinite scrolling
+const scrollSentinel = document.createElement("div");
+scrollSentinel.id = "scroll-sentinel";
+scrollSentinel.style.height = "40px";
+scrollSentinel.style.marginTop = "20px";
+scrollSentinel.style.textAlign = "center";
+scrollSentinel.style.color = "var(--text-muted)";
+scrollSentinel.style.fontSize = "0.9rem";
+newsGridEl.insertAdjacentElement("afterend", scrollSentinel);
+
 let allArticles = [];
+let filteredArticles = [];
+let renderedCount = 0;
 let activeCategory = "all";
 let searchQuery = "";
+let isAppending = false;
 
 // ============================================================================
-// 3. Helper Functions (Sanitization & Formatting)
+// 3. Helper Functions
 // ============================================================================
-
-/**
- * Strips HTML tags and trims long RSS descriptions into clean plain-text summaries.
- */
 function cleanSummary(rawHtml, maxLength = 155) {
   const tempDiv = document.createElement("div");
   tempDiv.innerHTML = rawHtml || "";
@@ -111,9 +138,6 @@ function cleanSummary(rawHtml, maxLength = 155) {
   return plainText.slice(0, maxLength).trimEnd() + "…";
 }
 
-/**
- * Formats an ISO or RSS date string into a readable relative or local timestamp.
- */
 function formatTimeAgo(dateString) {
   const parsed = new Date(dateString);
   if (Number.isNaN(parsed.getTime())) return "Recently";
@@ -128,9 +152,6 @@ function formatTimeAgo(dateString) {
   return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-/**
- * Extracts the best available image URL from an rss2json item.
- */
 function extractImageUrl(item) {
   if (item.thumbnail && item.thumbnail.startsWith("http")) {
     return item.thumbnail;
@@ -144,27 +165,24 @@ function extractImageUrl(item) {
 // ============================================================================
 // 4. Data Fetching Logic
 // ============================================================================
-
-/**
- * Fetches and normalizes articles for a single category from rss2json.
- */
-async function fetchCategoryFeed(category, rssUrl) {
+async function fetchSingleFeed(category, rssUrl) {
   const endpoint = `${RSS2JSON_BASE}${encodeURIComponent(rssUrl)}`;
   const response = await fetch(endpoint);
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${category}`);
+    throw new Error(`HTTP ${response.status} for ${rssUrl}`);
   }
 
   const data = await response.json();
   if (data.status !== "ok" || !Array.isArray(data.items)) {
-    throw new Error(`Invalid feed payload for ${category}`);
+    throw new Error(`Invalid feed payload for ${rssUrl}`);
   }
 
   const feedTitle = data.feed?.title || "PulseWire Wire";
 
-  return data.items.slice(0, 6).map((item) => ({
-    title: item.title || "Untitled Report",
+  // Pull up to 25 items per feed so there is a deep pool to scroll through
+  return data.items.slice(0, 25).map((item) => ({
+    title: (item.title || "Untitled Report").trim(),
     summary: cleanSummary(item.description || item.content),
     category,
     source: item.author || feedTitle,
@@ -174,18 +192,15 @@ async function fetchCategoryFeed(category, rssUrl) {
   }));
 }
 
-/**
- * Fetches all category feeds in parallel, merges & sorts them by newest first,
- * and falls back gracefully if feeds fail or rate-limit.
- */
 async function loadNews() {
-  statusBarEl.textContent = "Fetching latest live headlines across all desks...";
+  statusBarEl.textContent = "Fetching live wire feed across all desks...";
   refreshBtnEl.disabled = true;
 
-  const entries = Object.entries(CATEGORY_FEEDS);
-  const results = await Promise.allSettled(
-    entries.map(([category, url]) => fetchCategoryFeed(category, url))
+  const feedJobs = Object.entries(CATEGORY_FEEDS).flatMap(([category, urls]) =>
+    urls.map((url) => fetchSingleFeed(category, url))
   );
+
+  const results = await Promise.allSettled(feedJobs);
 
   let fetchedArticles = [];
   let failedFeeds = 0;
@@ -198,39 +213,41 @@ async function loadNews() {
     }
   });
 
+  const seenTitles = new Set();
+  fetchedArticles = fetchedArticles.filter((article) => {
+    const key = article.title.toLowerCase();
+    if (seenTitles.has(key)) return false;
+    seenTitles.add(key);
+    return true;
+  });
+
   const nowTime = new Date().toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
   });
 
-  // If all feeds failed (e.g., offline or API rate-limited), use fallback articles
   if (fetchedArticles.length === 0) {
     allArticles = [...FALLBACK_ARTICLES];
-    statusBarEl.textContent = `Showing offline/cached wire stories (live feed unavailable) • Updated at ${nowTime}`;
+    statusBarEl.textContent = `Showing cached wire stories • Updated at ${nowTime}`;
   } else {
-    // Sort newest articles to the top
     allArticles = fetchedArticles.sort(
       (a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime()
     );
 
     const partialNote =
-      failedFeeds > 0 ? ` (${failedFeeds} feed(s) delayed)` : "";
-    statusBarEl.textContent = `Showing ${allArticles.length} live stories${partialNote} • Last updated at ${nowTime}`;
+      failedFeeds > 0 ? ` (${failedFeeds} source(s) delayed)` : "";
+    statusBarEl.textContent = `Infinite feed ready: ${allArticles.length} stories loaded${partialNote} • Updated at ${nowTime}`;
   }
 
   refreshBtnEl.disabled = false;
   updateBreakingTicker(allArticles);
-  renderArticles();
+  resetAndRenderFeed();
 }
 
 // ============================================================================
-// 5. DOM Rendering Functions
+// 5. Infinite Scroll Rendering Functions
 // ============================================================================
-
-/**
- * Populates #breaking-ticker with the top 3 newest headlines.
- */
 function updateBreakingTicker(articles) {
   const tickerContent = breakingTickerEl.querySelector(".ticker-content");
   if (!tickerContent) return;
@@ -242,14 +259,61 @@ function updateBreakingTicker(articles) {
   tickerContent.innerHTML = `<p>${tickerText}</p>`;
 }
 
+function createCardElement(article) {
+  const card = document.createElement("article");
+  card.className = "news-card";
+
+  const img = document.createElement("img");
+  img.className = "card-image";
+  img.src = article.image;
+  img.alt = article.title;
+  img.loading = "lazy";
+  img.onerror = () => {
+    img.onerror = null;
+    img.src = DEFAULT_IMAGE;
+  };
+
+  const body = document.createElement("div");
+  body.className = "card-body";
+
+  const badge = document.createElement("span");
+  badge.className = "card-badge";
+  badge.textContent = article.category;
+
+  const title = document.createElement("h2");
+  title.className = "card-title";
+  title.textContent = article.title;
+
+  const summary = document.createElement("p");
+  summary.className = "card-summary";
+  summary.textContent = article.summary;
+
+  const meta = document.createElement("div");
+  meta.className = "card-meta";
+  meta.innerHTML = `
+    <span>${article.source}</span>
+    <span>${formatTimeAgo(article.pubDate)}</span>
+  `;
+
+  const link = document.createElement("a");
+  link.className = "card-link";
+  link.href = article.link;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "Read Full Story";
+
+  body.append(badge, title, summary, meta, link);
+  card.append(img, body);
+  return card;
+}
+
 /**
- * Filters articles by activeCategory and searchQuery, then renders .news-card
- * elements inside #news-grid.
+ * Resets the grid when category or search changes, then loads the first batch.
  */
-function renderArticles() {
+function resetAndRenderFeed() {
   const query = searchQuery.toLowerCase().trim();
 
-  const filtered = allArticles.filter((article) => {
+  filteredArticles = allArticles.filter((article) => {
     const matchesCategory =
       activeCategory === "all" || article.category === activeCategory;
 
@@ -262,110 +326,86 @@ function renderArticles() {
     return matchesCategory && matchesSearch;
   });
 
-  // Clear existing grid
   newsGridEl.innerHTML = "";
+  renderedCount = 0;
 
-  if (filtered.length === 0) {
+  if (filteredArticles.length === 0) {
     newsGridEl.innerHTML = `
       <p style="grid-column: 1 / -1; color: var(--text-muted); padding: 1rem 0;">
         No articles matched your current category or search filter.
       </p>
     `;
+    scrollSentinel.textContent = "";
     return;
   }
 
+  appendNextBatch();
+}
+
+/**
+ * Appends the next BATCH_SIZE cards to #news-grid.
+ * Loops seamlessly through the pool so scrolling never stops.
+ */
+function appendNextBatch() {
+  if (isAppending || filteredArticles.length === 0) return;
+  isAppending = true;
+  scrollSentinel.textContent = "Loading more stories...";
+
   const fragment = document.createDocumentFragment();
+  const totalPool = filteredArticles.length;
 
-  filtered.forEach((article) => {
-    const card = document.createElement("article");
-    card.className = "news-card";
-
-    // Image element with safe fallback if remote image fails to load
-    const img = document.createElement("img");
-    img.className = "card-image";
-    img.src = article.image;
-    img.alt = article.title;
-    img.loading = "lazy";
-    img.onerror = () => {
-      img.onerror = null;
-      img.src = DEFAULT_IMAGE;
-    };
-
-    const body = document.createElement("div");
-    body.className = "card-body";
-
-    const badge = document.createElement("span");
-    badge.className = "card-badge";
-    badge.textContent = article.category;
-
-    const title = document.createElement("h2");
-    title.className = "card-title";
-    title.textContent = article.title;
-
-    const summary = document.createElement("p");
-    summary.className = "card-summary";
-    summary.textContent = article.summary;
-
-    const meta = document.createElement("div");
-    meta.className = "card-meta";
-    meta.innerHTML = `
-      <span>${article.source}</span>
-      <span>${formatTimeAgo(article.pubDate)}</span>
-    `;
-
-    const link = document.createElement("a");
-    link.className = "card-link";
-    link.href = article.link;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "Read Full Story";
-
-    body.append(badge, title, summary, meta, link);
-    card.append(img, body);
-    fragment.appendChild(card);
-  });
+  for (let i = 0; i < BATCH_SIZE; i++) {
+    // Modulo (%) makes the feed loop endlessly like Reels once all unique stories are seen
+    const article = filteredArticles[(renderedCount + i) % totalPool];
+    fragment.appendChild(createCardElement(article));
+  }
 
   newsGridEl.appendChild(fragment);
+  renderedCount += BATCH_SIZE;
+  isAppending = false;
+  scrollSentinel.textContent = "Scroll down for more stories ↓";
 }
 
 // ============================================================================
-// 6. Event Listeners & Initialization
+// 6. Infinite Scroll Observer & Event Listeners
 // ============================================================================
 
-/**
- * Handles category button clicks inside #category-nav and toggles .active.
- */
+// Triggers appendNextBatch() automatically before the user reaches the bottom
+const infiniteObserver = new IntersectionObserver(
+  (entries) => {
+    if (entries[0].isIntersecting) {
+      appendNextBatch();
+    }
+  },
+  {
+    rootMargin: "300px", // Pre-loads the next batch 300px before hitting the bottom
+  }
+);
+
+infiniteObserver.observe(scrollSentinel);
+
 categoryNavEl.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-category]");
   if (!button) return;
 
-  // Update active button state
   categoryNavEl.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.classList.remove("active");
   });
   button.classList.add("active");
 
-  // Update state and re-render
   activeCategory = button.dataset.category;
-  renderArticles();
+  resetAndRenderFeed();
 });
 
-/**
- * Filters rendered cards in real time as the user types in #search-input.
- */
 searchInputEl.addEventListener("input", (event) => {
   searchQuery = event.target.value;
-  renderArticles();
+  resetAndRenderFeed();
 });
 
-/**
- * Re-fetches fresh RSS articles when #refresh-btn is clicked.
- */
 refreshBtnEl.addEventListener("click", () => {
   loadNews();
 });
 
-// Initial load when the page finishes parsing
 document.addEventListener("DOMContentLoaded", () => {
   loadNews();
 });
