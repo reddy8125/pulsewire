@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseWire | Breaking News & Live Coverage</title>
+  <!-- External Stylesheet -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Top Scrolling Banner for Urgent Breaking Headlines -->
+  <div id="breaking-ticker" role="region" aria-label="Breaking News Ticker">
+    <span class="ticker-label">BREAKING</span>
+    <div class="ticker-content">
+      <!-- JavaScript can dynamically update or scroll urgent headlines here -->
+      <p>Live updates: Global markets respond to central bank policy announcements • Summit talks enter final day</p>
+    </div>
+  </div>
+
+  <!-- Main Site Header & Navigation -->
+  <header class="site-header">
+    <div class="header-top">
+      <div class="brand">
+        <h1>PulseWire</h1>
+        <p class="tagline">Real-Time Global Coverage</p>
+      </div>
+
+      <!-- Search & Refresh Controls -->
+      <div class="header-controls">
+        <label for="search-input" class="visually-hidden">Search articles</label>
+        <input
+          type="search"
+          id="search-input"
+          placeholder="Search headlines by keyword..."
+          autocomplete="off"
+        />
+        <button type="button" id="refresh-btn" aria-label="Refresh latest news">
+          Refresh News
+        </button>
+      </div>
+    </div>
+
+    <!-- Category Filter Navigation -->
+    <nav id="category-nav" aria-label="News Categories">
+      <button type="button" class="nav-btn active" data-category="all">All</button>
+      <button type="button" class="nav-btn" data-category="finance">Finance</button>
+      <button type="button" class="nav-btn" data-category="politics">Politics</button>
+      <button type="button" class="nav-btn" data-category="geopolitics">Geopolitics</button>
+      <button type="button" class="nav-btn" data-category="environment">Environment</button>
+      <button type="button" class="nav-btn" data-category="tech">Tech</button>
+    </nav>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="container">
+    <!-- Status Bar for Timestamps, Loading States, or Errors -->
+    <div id="status-bar" role="status" aria-live="polite">
+      Loading latest headlines...
+    </div>
+
+    <!-- Empty Container Where JavaScript Injects News Cards -->
+    <section id="news-grid" aria-label="News Articles"></section>
+  </main>
+
+  <!-- Site Footer -->
+  <footer class="site-footer">
+    <p>&copy; 2026 PulseWire Media. All rights reserved.</p>
+  </footer>
+
+  <!-- External JavaScript -->
+  <script src="app.js"></script>
+</body>
+</html>
