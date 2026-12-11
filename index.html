@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PulseWire | Breaking News & Infinite Feed</title>
+  <title>PulseWire | Breaking News & Live Coverage</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -21,7 +21,7 @@
     <div class="header-top">
       <div class="brand">
         <h1>PulseWire</h1>
-        <p class="tagline">Real-Time Global Coverage & Infinite Stream</p>
+        <p class="tagline">Real-Time Global Coverage</p>
       </div>
 
       <!-- Search & Refresh Controls -->
@@ -39,7 +39,7 @@
       </div>
     </div>
 
-    <!-- Category Filter Navigation + Infinite News Button -->
+    <!-- Category Filter Navigation -->
     <nav id="category-nav" aria-label="News Categories">
       <button type="button" class="nav-btn active" data-category="all">All</button>
       <button type="button" class="nav-btn" data-category="finance">Finance</button>
@@ -47,10 +47,8 @@
       <button type="button" class="nav-btn" data-category="geopolitics">Geopolitics</button>
       <button type="button" class="nav-btn" data-category="environment">Environment</button>
       <button type="button" class="nav-btn" data-category="tech">Tech</button>
-      <button type="button" class="nav-btn" data-category="sports">Sports</button>
-      <button type="button" class="nav-btn" data-category="entertainment">Entertainment</button>
-      <button type="button" class="nav-btn" data-category="science">Science & Culture</button>
-      <button type="button" id="infinite-news-btn" class="infinite-btn">
+      <!-- Separate Infinite News Mode Button -->
+      <button type="button" class="nav-btn infinite-btn" data-category="infinite">
         ∞ Infinite News
       </button>
     </nav>
@@ -62,33 +60,9 @@
       Loading latest headlines...
     </div>
 
-    <!-- Standard Grid Container -->
     <section id="news-grid" aria-label="News Articles"></section>
   </main>
 
-  <!-- Full-Screen Instagram Reels-Style Infinite News Overlay -->
-  <div id="infinite-reels-modal" class="reels-modal hidden" aria-hidden="true">
-    <div class="reels-topbar">
-      <div class="reels-brand">
-        <span class="reels-dot"></span>
-        <strong>PulseWire ∞ Infinite News</strong>
-        <span id="reels-counter" class="reels-counter">1 / ∞</span>
-      </div>
-      <div class="reels-actions">
-        <button type="button" id="reels-shuffle-btn" class="reels-control-btn">
-          Shuffle Topics
-        </button>
-        <button type="button" id="close-reels-btn" class="reels-close-btn">
-          ✕ Exit Infinite Mode
-        </button>
-      </div>
-    </div>
-
-    <!-- Vertical Snap-Scroll Feed Container -->
-    <div id="reels-feed" class="reels-feed"></div>
-  </div>
-
-  <!-- Site Footer -->
   <footer class="site-footer">
     <p>&copy; 2026 PulseWire Media. All rights reserved.</p>
   </footer>
